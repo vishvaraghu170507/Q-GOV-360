@@ -1,0 +1,12 @@
+{
+  "name": "namma-tn-360-qgov",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "setup": "cd backend && npx prisma generate && npx prisma db push && npm run db:seed",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev": "echo Run backend and frontend in separate terminals: npm run dev:backend & npm run dev:frontend"
+  }
+}

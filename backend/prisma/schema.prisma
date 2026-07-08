@@ -1,0 +1,402 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+enum Role {
+  FUND_ADMIN
+  PROJECT_ADMIN
+  CITIZEN
+}
+
+enum FundCategory {
+  MLA_FUND
+  MP_FUND
+  PANCHAYAT_FUND
+  MUNICIPALITY_FUND
+  STATE_SCHEME_FUND
+  CENTRAL_SCHEME_FUND
+  CSR_FUND
+  DISASTER_RELIEF_FUND
+  OTHER_FUNDS
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  IN_PROGRESS
+  COMPLETED
+  ON_HOLD
+}
+
+enum UploadType {
+  PROGRESS_REPORT
+  BILL
+  INVOICE
+  GEO_TAGGED_PHOTO
+  COMPLETION_CERTIFICATE
+  WORK_ORDER
+  ENGINEER_VERIFICATION
+}
+
+enum UploadStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ComplaintCategory {
+  ROAD_ISSUES
+  WATER_SUPPLY
+  DRAINAGE
+  STREET_LIGHTS
+  WASTE_MANAGEMENT
+  OTHER
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  UNDER_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum ComplaintPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum AuditVerdict {
+  COMPLETED
+  POOR_QUALITY
+  NOT_COMPLETED
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CitizenVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String?  @unique
+  passwordHash String?
+  role         Role
+  name         String
+  phone        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  citizenProfile   Citizen?
+  managedProjects  Project[]         @relation("ProjectAdmin")
+  fundReleases     FundRelease[]
+  verifiedUploads  ProjectUpload[]   @relation("VerifiedBy")
+  resolvedComplaints Complaint[]     @relation("ResolvedBy")
+  verifiedCitizens Citizen[]         @relation("CitizenVerifier")
+  complaintUpdates ComplaintUpdate[] @relation("ComplaintUpdater")
+}
+
+model Citizen {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  rationCardNo    String   @unique
+  mobile          String   @unique
+  constituency    String
+  ward            String   @default("General")
+  village         String
+  verificationStatus CitizenVerificationStatus @default(PENDING)
+  isVerified      Boolean  @default(false)
+  verifiedAt      DateTime?
+  verifiedById    String?
+  createdAt       DateTime @default(now())
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verifiedBy User?          @relation("CitizenVerifier", fields: [verifiedById], references: [id])
+  complaints Complaint[]
+  audits     CitizenAudit[]
+  loginLogs  CitizenLoginLog[]
+}
+
+model Fund {
+  id            String       @id @default(uuid())
+  category      FundCategory @unique
+  totalBudget   Float        @default(0)
+  releasedAmount Float       @default(0)
+  remainingBalance Float     @default(0)
+  description   String?
+  updatedAt     DateTime     @updatedAt
+
+  releases FundRelease[]
+  projects ProjectFund[]
+}
+
+model FundRelease {
+  id          String   @id @default(uuid())
+  fundId      String
+  amount      Float
+  releasedBy  String
+  notes       String?
+  releasedAt  DateTime @default(now())
+
+  fund     Fund @relation(fields: [fundId], references: [id])
+  releaser User @relation(fields: [releasedBy], references: [id])
+}
+
+model Project {
+  id              String        @id @default(uuid())
+  name            String
+  description     String
+  status          ProjectStatus @default(DRAFT)
+  totalBudget     Float
+  spentAmount     Float         @default(0)
+  progressPercent Float         @default(0)
+  startDate       DateTime?
+  expectedEndDate DateTime?
+  completedAt     DateTime?
+  latitude        Float?
+  longitude       Float?
+  locationName    String
+  constituency    String
+  ward            String
+  village         String
+  adminId         String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  admin        User              @relation("ProjectAdmin", fields: [adminId], references: [id])
+  funds        ProjectFund[]
+  contractors  Contractor[]
+  expenses     ExpenseCategory[]
+  uploads      ProjectUpload[]
+  complaints   Complaint[]
+  audits       CitizenAudit[]
+  aiAlerts     AIAlert[]
+  quantumRecs  QuantumRecommendation[]
+}
+
+model ProjectFund {
+  id         String @id @default(uuid())
+  projectId  String
+  fundId     String
+  allocatedAmount Float
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fund    Fund    @relation(fields: [fundId], references: [id])
+
+  @@unique([projectId, fundId])
+}
+
+model Contractor {
+  id          String  @id @default(uuid())
+  projectId   String
+  name        String
+  company     String?
+  phone       String?
+  email       String?
+  assignedAt  DateTime @default(now())
+  isActive    Boolean @default(true)
+
+  project Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  uploads ProjectUpload[]
+}
+
+model ExpenseCategory {
+  id          String @id @default(uuid())
+  projectId   String
+  name        String
+  budgetAmount Float
+  spentAmount Float  @default(0)
+  sortOrder   Int    @default(0)
+
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  categoryId  String
+  description String
+  amount      Float
+  paidAt      DateTime @default(now())
+  billNumber  String?
+
+  category ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+}
+
+model ProjectUpload {
+  id            String       @id @default(uuid())
+  projectId     String
+  contractorId  String?
+  type          UploadType
+  title         String
+  description   String?
+  filePath      String?
+  latitude      Float?
+  longitude     Float?
+  status        UploadStatus @default(PENDING)
+  verifiedById  String?
+  verifiedAt    DateTime?
+  rejectionNote String?
+  uploadedAt    DateTime     @default(now())
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  contractor Contractor? @relation(fields: [contractorId], references: [id])
+  verifiedBy User?       @relation("VerifiedBy", fields: [verifiedById], references: [id])
+}
+
+model Complaint {
+  id             String            @id @default(uuid())
+  citizenId      String
+  projectId      String?
+  category       ComplaintCategory
+  title          String
+  description    String
+  priority       ComplaintPriority @default(MEDIUM)
+  status         ComplaintStatus   @default(OPEN)
+  ward           String?
+  village        String?
+  constituency   String?
+  locationName   String?
+  landmark       String?
+  addressDetail  String?
+  latitude       Float?
+  longitude      Float?
+  contactMobile  String?
+  evidenceNote   String?
+  adminRemarks   String?
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolution     String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  aiEstimatedCost Float?
+  aiReport        String?
+  aiReportSent    Boolean           @default(false)
+  aiReportSentAt  DateTime?
+
+  citizen    Citizen           @relation(fields: [citizenId], references: [id])
+  project    Project?          @relation(fields: [projectId], references: [id])
+  resolvedBy User?             @relation("ResolvedBy", fields: [resolvedById], references: [id])
+  updates    ComplaintUpdate[]
+}
+
+model ComplaintUpdate {
+  id          String          @id @default(uuid())
+  complaintId String
+  status      ComplaintStatus
+  note        String?
+  updatedById String?
+  createdAt   DateTime        @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  updatedBy User?     @relation("ComplaintUpdater", fields: [updatedById], references: [id])
+}
+
+model CitizenAudit {
+  id        String       @id @default(uuid())
+  projectId String
+  citizenId String
+  verdict   AuditVerdict
+  comment   String?
+  createdAt DateTime     @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  citizen Citizen @relation(fields: [citizenId], references: [id])
+
+  @@unique([projectId, citizenId])
+}
+
+model AIAlert {
+  id          String        @id @default(uuid())
+  projectId   String?
+  title       String
+  description String
+  severity    AlertSeverity
+  alertType   String
+  isResolved  Boolean       @default(false)
+  metadata    String?
+  createdAt   DateTime      @default(now())
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+}
+
+model QuantumRecommendation {
+  id              String   @id @default(uuid())
+  projectId       String?
+  fundCategory    FundCategory?
+  recommendedAmount Float?
+  priority        Int
+  benefitScore    Float
+  reasoning       String
+  isAccepted      Boolean?
+  acceptedAt      DateTime?
+  createdAt       DateTime @default(now())
+
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+}
+
+model DevelopmentScore {
+  id            String   @id @default(uuid())
+  constituency  String
+  ward          String
+  village       String
+  roadsScore    Float    @default(0)
+  waterScore    Float    @default(0)
+  healthcareScore Float  @default(0)
+  educationScore Float   @default(0)
+  lightingScore Float    @default(0)
+  complaintScore Float   @default(0)
+  feedbackScore Float    @default(0)
+  overallScore  Float    @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([constituency, ward, village])
+}
+
+model SMSLog {
+  id        String   @id @default(uuid())
+  mobile    String
+  message   String
+  eventType String
+  sentAt    DateTime @default(now())
+  status    String   @default("SENT")
+}
+
+model OTPRecord {
+  id           String   @id @default(uuid())
+  rationCardNo String
+  mobile       String
+  otp          String
+  expiresAt    DateTime
+  used         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model CitizenLoginLog {
+  id           String   @id @default(uuid())
+  citizenId    String
+  rationCardNo String
+  mobile       String
+  loginAt      DateTime @default(now())
+
+  citizen Citizen @relation(fields: [citizenId], references: [id], onDelete: Cascade)
+
+  @@index([loginAt])
+}
